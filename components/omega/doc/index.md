@@ -75,6 +75,7 @@ devGuide/Docs
 devGuide/BuildDocs
 devGuide/Testing
 devGuide/DataTypes
+devGuide/MathUtils
 devGuide/ParallelLoops
 devGuide/MachEnv
 devGuide/Config
@@ -129,6 +130,7 @@ design/Analysis
 design/Broadcast
 design/Config
 design/Coupling
+design/CppLinting
 design/DataTypes
 design/Decomp
 design/Driver
