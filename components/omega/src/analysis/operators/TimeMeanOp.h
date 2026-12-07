@@ -42,6 +42,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "AnalysisOperator.h"
+#include "Field.h"
 #include "SpatialWeights.h"
 #include "TimeStepper.h"
 
@@ -845,7 +846,8 @@ template <typename ArrayT> class TimeMeanOp : public AnalysisOperator {
       if (!IsWeighted)
          return Array2DReal();
       if (!WeightFieldName.empty())
-         return Field::get(WeightFieldName)->getDataArray<Array2DReal>();
+         return Field::get(WeightFieldName)
+             ->template getDataArray<Array2DReal>();
       Weights.updateWeights();
       return Weights.MassWeights;
    } // end currentWeights
