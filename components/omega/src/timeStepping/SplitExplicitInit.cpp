@@ -36,13 +36,34 @@ SplitExplicitInit::readConfigOptions(const TimeInterval &TimeStep,
                      "TimeIntegration::ModeSplitShare group not found in "
                      "Config; it is required by the split time steppers");
 
-   std::string BarotropicHaloWidthStr = "Auto";
-   ModeSplitShareConfig.get("BarotropicHaloWidth", BarotropicHaloWidthStr);
-   if (BarotropicHaloWidthStr != "Auto") {
+   // Resolve barotropic halo width
+   Config DecompConfig("Decomp");
+   Error DecompErr = OmegaConfig->get(DecompConfig);
+   CHECK_ERROR_ABORT(DecompErr,
+                     "SplitExplicitInit: Decomp group not found in Config");
+   I4 HaloWidth;
+   DecompErr = DecompConfig.get("HaloWidth", HaloWidth);
+   CHECK_ERROR_ABORT(DecompErr,
+                     "SplitExplicitInit: HaloWidth not found in Decomp Config");
+
+   std::string BarotropicHaloWidthStr;
+   Error BtrHaloErr =
+       ModeSplitShareConfig.get("BarotropicHaloWidth", BarotropicHaloWidthStr);
+   CHECK_ERROR_ABORT(BtrHaloErr,
+                     "TimeIntegration::ModeSplitShare::BarotropicHaloWidth not "
+                     "found in Config; it is required by SplitExplicitRK2");
+
+   I4 &BarotropicHaloWidth = SEConfig.BarotropicHaloWidth;
+   if (BarotropicHaloWidthStr == "Auto") {
+#ifdef OMEGA_TARGET_DEVICE
+      BarotropicHaloWidth = 8 * HaloWidth;
+#else
+      BarotropicHaloWidth = HaloWidth;
+#endif
+   } else {
       std::size_t ParsedLength = 0;
       try {
-         SEConfig.BarotropicHaloWidth =
-             std::stoi(BarotropicHaloWidthStr, &ParsedLength);
+         BarotropicHaloWidth = std::stoi(BarotropicHaloWidthStr, &ParsedLength);
       } catch (const std::exception &) {
          ABORT_ERROR("BarotropicHaloWidth must be Auto or an integer, got '{}'",
                      BarotropicHaloWidthStr);
@@ -51,11 +72,10 @@ SplitExplicitInit::readConfigOptions(const TimeInterval &TimeStep,
          ABORT_ERROR("BarotropicHaloWidth must be Auto or an integer, got '{}'",
                      BarotropicHaloWidthStr);
       }
-      if (SEConfig.BarotropicHaloWidth < 3) {
-         ABORT_ERROR("BarotropicHaloWidth must be at least 3, got {}",
-                     SEConfig.BarotropicHaloWidth);
-      }
    }
+   OMEGA_REQUIRE(BarotropicHaloWidth >= 3,
+                 "BarotropicHaloWidth must be at least 3, got {}",
+                 BarotropicHaloWidth);
 
    // For the unsplit schemes, SplitFactor is 0.
    if (IsUnsplit) {
@@ -122,7 +142,7 @@ SplitExplicitInit::readConfigOptions(const TimeInterval &TimeStep,
                TimeStepSeconds, BtrTimeStepSeconds, SEConfig.NBtrSubcycles,
                TimeStepSeconds / SEConfig.NBtrSubcycles,
                SEConfig.NTimeStepIteration, SEConfig.NBclCoriolisIteration,
-               BarotropicHaloWidthStr);
+               SEConfig.BarotropicHaloWidth);
    }
 
    return SEConfig;
