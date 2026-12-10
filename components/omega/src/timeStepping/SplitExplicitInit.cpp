@@ -227,6 +227,9 @@ void SplitExplicitInit::allocateScratch(SplitExplicitScratch &Scratch,
    Scratch.TransportVelocityAdd =
        Array2DReal("TransportVelocityAdd" + Name, DefDecomp->NEdgesSize,
                    VCoord->NVertLayers);
+   Scratch.EdgeMask =
+       Array1DReal("EdgeMask" + Name, BarotropicDecomp->NEdgesSize);
+
    if (DefDecomp != BarotropicDecomp) {
       Scratch.DepthMeanSpecificVolume = Array1DReal(
           "DepthMeanSpecificVolume" + Name, BarotropicDecomp->NCellsSize);
@@ -240,8 +243,6 @@ void SplitExplicitInit::allocateScratch(SplitExplicitScratch &Scratch,
       Scratch.DvEdge =
           Array1DReal("DvEdge" + Name, BarotropicDecomp->NEdgesSize);
       Scratch.FEdge = Array1DReal("FEdge" + Name, BarotropicDecomp->NEdgesSize);
-      Scratch.EdgeMask = Array2DReal(
-          "EdgeMask" + Name, BarotropicDecomp->NEdgesSize, VCoord->NVertLayers);
       Scratch.WeightsOnEdge =
           Array2DReal("WeightsOnEdge" + Name, BarotropicDecomp->NEdgesSize,
                       BarotropicDecomp->MaxEdges2);
@@ -290,13 +291,28 @@ void SplitExplicitInit::transferMeshArrays(SplitExplicitScratch &Scratch,
    if (!BarotropicHalo)
       LOG_CRITICAL("Invalid barotropic halo");
 
-   if (BarotropicDecomp == Mesh->getDecomp()) {
+   bool FastPath = BarotropicDecomp == Mesh->getDecomp();
+
+   // Set 1D edge mask for barotropic solve
+   OMEGA_SCOPE(BtrEdgeMask, Scratch.EdgeMask);
+   OMEGA_SCOPE(DefEdgeMask, VCoord->EdgeMask);
+   OMEGA_SCOPE(MinLayerEdgeBot, VCoord->MinLayerEdgeBot);
+   OMEGA_SCOPE(MaxLayerEdgeTop, VCoord->MinLayerEdgeTop);
+   parallelFor(
+       {FastPath ? BarotropicDecomp->NEdgesAll : BarotropicDecomp->NEdgesOwned},
+       KOKKOS_LAMBDA(int IEdge) {
+          const int KMin = MinLayerEdgeBot(IEdge);
+          if (MaxLayerEdgeTop(IEdge) >= KMin) {
+             BtrEdgeMask(IEdge) = DefEdgeMask(IEdge, KMin);
+          }
+       });
+
+   if (FastPath) {
       Scratch.AreaCell        = Mesh->AreaCell;
       Scratch.EdgeSignOnCell  = Mesh->EdgeSignOnCell;
       Scratch.DcEdge          = Mesh->DcEdge;
       Scratch.DvEdge          = Mesh->DvEdge;
       Scratch.FEdge           = Mesh->FEdge;
-      Scratch.EdgeMask        = VCoord->EdgeMask;
       Scratch.WeightsOnEdge   = Mesh->WeightsOnEdge;
       Scratch.MinLayerEdgeBot = VCoord->MinLayerEdgeBot;
       Scratch.MaxLayerEdgeTop = VCoord->MaxLayerEdgeTop;
@@ -317,8 +333,6 @@ void SplitExplicitInit::transferMeshArrays(SplitExplicitScratch &Scratch,
             Kokkos::subview(Mesh->DvEdge, OwnedEdgeRange));
    deepCopy(Kokkos::subview(Scratch.FEdge, OwnedEdgeRange),
             Kokkos::subview(Mesh->FEdge, OwnedEdgeRange));
-   deepCopy(Kokkos::subview(Scratch.EdgeMask, OwnedEdgeRange, Kokkos::ALL),
-            Kokkos::subview(VCoord->EdgeMask, OwnedEdgeRange, Kokkos::ALL));
    deepCopy(Kokkos::subview(Scratch.WeightsOnEdge, OwnedEdgeRange, Kokkos::ALL),
             Kokkos::subview(Mesh->WeightsOnEdge, OwnedEdgeRange, Kokkos::ALL));
    deepCopy(Kokkos::subview(Scratch.MinLayerEdgeBot, OwnedEdgeRange),
